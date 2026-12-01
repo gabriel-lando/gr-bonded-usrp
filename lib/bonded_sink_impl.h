@@ -48,6 +48,8 @@ public:
 
 private:
     bool _running = false;
+    bool _framed   = false; // tx_sob/tx_eob tags seen: frame boundaries known
+    bool _in_frame = false; // the input so far stops inside a frame
     std::mutex _state_mutex;
     std::unique_ptr<bonded::bonded_transmitter> _tx;
 };

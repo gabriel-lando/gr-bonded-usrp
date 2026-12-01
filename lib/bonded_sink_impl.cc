@@ -3,6 +3,7 @@
 #include "bonded_csv.hpp"
 #include "bonded_transmitter.hpp"
 #include <gnuradio/io_signature.h>
+#include <algorithm>
 
 #include <stdexcept>
 
@@ -123,7 +124,32 @@ int bonded_sink_impl::work(int noutput_items,
         reinterpret_cast<const std::complex<float>*>(in0),
         reinterpret_cast<const std::complex<float>*>(in1)};
 
-    _tx->queue_samples(ptrs, static_cast<size_t>(noutput_items));
+    // ofdm_splitter tags each frame's first and last sample; with them the
+    // transmitter knows when it may zero-fill without cutting into a frame.
+    static const pmt::pmt_t sob = pmt::intern("tx_sob");
+    static const pmt::pmt_t eob = pmt::intern("tx_eob");
+    std::vector<gr::tag_t> tags;
+    get_tags_in_window(tags, 0, 0, static_cast<uint64_t>(noutput_items));
+    std::sort(tags.begin(), tags.end(), [](const gr::tag_t& a, const gr::tag_t& b) {
+        // A one-sample frame: its start before its end. (Strict ordering:
+        // never "less" for two tags of the same kind at one offset.)
+        if (a.offset != b.offset) {
+            return a.offset < b.offset;
+        }
+        return pmt::eqv(a.key, sob) && !pmt::eqv(b.key, sob);
+    });
+    for (const auto& t : tags) {
+        if (pmt::eqv(t.key, sob)) {
+            _framed = _in_frame = true;
+        } else if (pmt::eqv(t.key, eob)) {
+            _framed   = true;
+            _in_frame = false;
+        }
+    }
+    using end_t = bonded::bonded_transmitter::chunk_end;
+    const end_t end = !_framed ? end_t::unknown
+                               : (_in_frame ? end_t::in_frame : end_t::between_frames);
+    _tx->queue_samples(ptrs, static_cast<size_t>(noutput_items), end);
 
     return noutput_items;
 }

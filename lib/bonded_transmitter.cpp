@@ -89,6 +89,7 @@ void bonded_transmitter::start_continuous()
     {
         std::lock_guard<std::mutex> lk(_tx_mutex);
         _tx_queue.clear();
+        _tx_queued = 0;
     }
     // The async threads are already running: reset the counters in place.
     for (size_t d = 0; d < num_dev; d++) {
@@ -109,7 +110,7 @@ void bonded_transmitter::start_continuous()
 }
 
 void bonded_transmitter::queue_samples(
-    const std::vector<const std::complex<float>*>& ptrs, size_t n)
+    const std::vector<const std::complex<float>*>& ptrs, size_t n, chunk_end end)
 {
     if (!_streaming) {
         throw uhd::runtime_error(
@@ -121,13 +122,19 @@ void bonded_transmitter::queue_samples(
             "device");
     }
     tx_chunk c;
+    c.end = end;
     c.per_dev.resize(ptrs.size());
     for (size_t d = 0; d < ptrs.size(); d++) {
         c.per_dev[d].assign(ptrs[d], ptrs[d] + n);
     }
+    const size_t max_queued = std::max<size_t>(65536, static_cast<size_t>(_config.rate * 0.05));
     {
-        std::lock_guard<std::mutex> lk(_tx_mutex);
+        std::unique_lock<std::mutex> lk(_tx_mutex);
+        _tx_space_cv.wait_for(lk, std::chrono::milliseconds(500), [&] {
+            return _tx_queued < max_queued || _stop_flag.load();
+        });
         _tx_queue.push_back(std::move(c));
+        _tx_queued += n;
     }
     _tx_cv.notify_one();
 }
@@ -142,6 +149,7 @@ void bonded_transmitter::stop()
     // dropping the queue here would cut the end of the input.)
     _stop_flag.store(true);
     _tx_cv.notify_all();
+    _tx_space_cv.notify_all();
     _sched_cv.notify_all();
     if (_send_thread.joinable()) _send_thread.join();
     for (auto& t : _dev_threads) {
@@ -435,10 +443,14 @@ void bonded_transmitter::_send_loop_continuous()
 
     // One frame reaches queue_samples() as several work() chunks; zero-filling
     // as soon as the queue is momentarily empty would cut a hole into it. So
-    // right after data, wait briefly for the rest of the frame before
-    // resuming zero-fill (the feeds hold far more than this).
+    // right after data that may stop mid-frame, wait briefly for the rest of
+    // the frame before resuming zero-fill (the feeds hold far more than
+    // this). After data known to end between frames there is no wait: with
+    // frames spaced closer than kLinger, waiting would send no zeros between
+    // them at all, the feeds would drain and the radios underrun.
     constexpr auto kLinger = std::chrono::milliseconds(2);
     auto last_data = std::chrono::steady_clock::now() - kLinger;
+    chunk_end last_end = chunk_end::unknown;
 
     while (!_stop_flag.load()) {
         if (_resync_request.exchange(false)) {
@@ -464,13 +476,16 @@ void bonded_transmitter::_send_loop_continuous()
         {
             std::unique_lock<std::mutex> lk(_tx_mutex);
             const auto linger_end = last_data + kLinger;
-            if (_tx_queue.empty() && std::chrono::steady_clock::now() < linger_end) {
+            if (_tx_queue.empty() && last_end != chunk_end::between_frames
+                && std::chrono::steady_clock::now() < linger_end) {
                 _tx_cv.wait_until(lk, linger_end, [this] {
                     return !_tx_queue.empty() || _stop_flag.load();
                 });
             }
             batch.swap(_tx_queue);
+            _tx_queued = 0;
         }
+        _tx_space_cv.notify_all();
 
         if (batch.empty()) {
             push_all(std::vector<std::shared_ptr<const std::vector<std::complex<float>>>>(num_dev, zeros),
@@ -480,6 +495,7 @@ void bonded_transmitter::_send_loop_continuous()
             continue;
         }
 
+        last_end = batch.back().end;
         push_batch(batch);
         last_data = std::chrono::steady_clock::now();
     }
@@ -489,6 +505,7 @@ void bonded_transmitter::_send_loop_continuous()
     {
         std::lock_guard<std::mutex> lk(_tx_mutex);
         rest.swap(_tx_queue);
+        _tx_queued = 0;
     }
     push_batch(rest);
     for (auto& f : _feeds) {

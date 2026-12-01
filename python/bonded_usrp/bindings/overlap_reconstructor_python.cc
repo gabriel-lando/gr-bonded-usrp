@@ -19,5 +19,6 @@ void bind_overlap_reconstructor(py::module& m)
              py::arg("target_bw"),
              py::arg("overlap_bw"),
              py::arg("radio1_offset"),
-             py::arg("radio2_offset"));
+             py::arg("radio2_offset"),
+             py::arg("dc_time_constant") = 0.0);
 }

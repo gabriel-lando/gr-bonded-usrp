@@ -125,5 +125,36 @@ class qa_overlap_reconstructor(unittest.TestCase):
         self.assertGreater(min(rel_err(closed, s) for s in range(shift - 2, shift + 3)), 1e-2)
 
 
+    def test_dc_removal(self):
+        # A tone at the channel centre (fc), as a one-radio transmitter's LO
+        # leakage: dc_time_constant removes it from the output, the default
+        # keeps it, and a tone elsewhere passes either way.
+        n = 400000
+        rx1, rx2 = self.slices(2.0e6, n)
+        for r, (x, centre) in enumerate(((rx1, -self.OFF), (rx2, self.OFF))):
+            x += 0.5 * tone(0.0 - centre, self.PR, n, 0.7 * r)
+        tb = gr.top_block()
+        outs = []
+        for tau in (0.0, 1e-3):
+            s1 = blocks.vector_source_c(rx1.tolist(), False)
+            s2 = blocks.vector_source_c(rx2.tolist(), False)
+            rec = bonded_usrp.overlap_reconstructor(self.PR, self.T, self.T, self.O,
+                                                    -self.OFF, self.OFF, tau)
+            snk = blocks.vector_sink_c()
+            tb.connect(s1, (rec, 0))
+            tb.connect(s2, (rec, 1))
+            tb.connect(rec, snk)
+            outs.append(snk)
+        tb.run()
+        keep, removed = (np.array(o.data()) for o in outs)
+        tail = slice(len(keep) // 2, None)  # after the warmup and the DC settling
+        def level(y, f):
+            t = tone(-f, self.T, len(y))
+            return abs(np.mean(y[tail] * t[tail]))
+        self.assertGreater(level(keep, 0.0), 0.3)
+        self.assertLess(level(removed, 0.0), 0.01)
+        self.assertGreater(level(removed, 2.0e6), 0.7)
+        self.assertLess(abs(level(removed, 2.0e6) - level(keep, 2.0e6)), 0.02)
+
 if __name__ == "__main__":
     unittest.main()

@@ -81,6 +81,20 @@ public:
         std::vector<std::complex<float>>& out1,
         std::vector<std::complex<float>>& out2);
 
+    //! Where a burst starts or ends in the per-radio output: the absolute
+    //! index (radio samples since reset()) of its first or last sample.
+    struct burst_mark
+    {
+        uint64_t pos = 0;
+        bool start   = false;
+    };
+
+    //! The marks of the bursts process() has reached so far, oldest first,
+    //! removed from the splitter. A start mark comes as soon as the burst
+    //! begins (before its output is released), an end mark once the burst's
+    //! output is complete; both lie at or after the output released so far.
+    std::vector<burst_mark> take_marks();
+
     //! Clear all streaming state.
     void reset();
 

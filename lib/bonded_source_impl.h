@@ -26,7 +26,8 @@ public:
                        double fetch_timeout,
                        const std::string& subdev,
                        const std::string& freq_plan_csv,
-                       const std::string& stream_args);
+                       const std::string& stream_args,
+                       const std::string& gain_plan_csv);
 
     ~bonded_source_impl() override;
 

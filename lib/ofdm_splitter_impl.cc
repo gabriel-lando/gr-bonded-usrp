@@ -62,6 +62,7 @@ bool ofdm_splitter_impl::start()
     _leftover0.clear();
     _leftover1.clear();
     _lead = 0;
+    _marks.clear();
     return true;
 }
 
@@ -125,6 +126,9 @@ int ofdm_splitter_impl::general_work(int noutput_items,
             _tmp0.clear();
             _tmp1.clear();
             _splitter->process(in, navail, bursts, _tmp0, _tmp1);
+            for (const auto& m : _splitter->take_marks()) {
+                _marks.emplace_back(m.pos, m.start);
+            }
             consumed = static_cast<int>(navail);
             const size_t take = std::min(room, _tmp0.size());
             if (take > 0) {
@@ -138,6 +142,21 @@ int ofdm_splitter_impl::general_work(int noutput_items,
                 _lead = 0;
             }
         }
+    }
+
+    // Each burst's first and last output sample carry tx_sob / tx_eob (on
+    // both outputs), so a sink can tell a stream that paused mid-burst from
+    // one that paused between bursts. The splitter's timeline starts with
+    // the stream, so its sample indices are the output item indices.
+    static const pmt::pmt_t sob = pmt::intern("tx_sob");
+    static const pmt::pmt_t eob = pmt::intern("tx_eob");
+    const uint64_t end = nitems_written(0) + static_cast<uint64_t>(produced);
+    while (!_marks.empty() && _marks.front().first < end) {
+        const auto& m = _marks.front();
+        for (int port = 0; port < 2; port++) {
+            add_item_tag(port, m.first, m.second ? sob : eob, pmt::PMT_T);
+        }
+        _marks.pop_front();
     }
 
     consume_each(consumed);

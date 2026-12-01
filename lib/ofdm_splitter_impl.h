@@ -3,6 +3,7 @@
 #include <gnuradio/bonded_usrp/ofdm_splitter.h>
 #include <pmt/pmt.h>
 #include <cstddef>
+#include <deque>
 #include <memory>
 #include <vector>
 
@@ -43,6 +44,8 @@ private:
     std::vector<gr_complex> _leftover0, _leftover1;
     size_t _lead = 0;
     std::vector<gr_complex> _tmp0, _tmp1;
+    // Burst marks not yet tagged (their output has not been produced).
+    std::deque<std::pair<uint64_t, bool>> _marks;
 };
 
 } // namespace bonded_usrp

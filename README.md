@@ -104,7 +104,11 @@ which is longer than an 802.11 preamble. So the gaps between input bursts are
 filled with zeros, and every burst goes out at full power. A scheduler thread
 hands the same sample sequence to one sender thread per radio, both starting
 at the same device time. If either radio underruns, both restart on a new
-common time.
+common time. With `tx_sob` / `tx_eob` tags on its input (`ofdm_splitter` adds
+them) the sink zero-fills right after a burst ends; without them it waits up
+to 2 ms for more input first, so a burst that reaches it in pieces is not cut.
+The sink blocks its caller while about 50 ms of samples wait to be sent, so a
+fast source is paced by the radios.
 
 Recommended TX plans for 802.11 with a channel of width `T`:
 
@@ -137,7 +141,7 @@ the *[bonded_usrp]* category.
 bonded_usrp.bonded_source(serials_csv, rate, freq, gain,
     clock_source="external", time_source="external", strict_lock=False,
     lock_timeout=5.0, fetch_timeout=1.0, subdev="", freq_plan_csv="",
-    stream_args="")
+    stream_args="", gain_plan_csv="")
 ```
 
 | parameter | meaning |
@@ -145,12 +149,13 @@ bonded_usrp.bonded_source(serials_csv, rate, freq, gain,
 | `serials_csv` | B210 serials, radio A first (`"SERIAL_A,SERIAL_B"`) |
 | `rate` | per-radio sample rate (Hz) |
 | `freq` | centre frequency for every radio, unless `freq_plan_csv` is set |
-| `gain` | RX gain (dB) |
+| `gain` | RX gain (dB), unless `gain_plan_csv` is set |
 | `clock_source`, `time_source` | `external` for the shared 10 MHz and PPS |
 | `strict_lock` | throw instead of warn if the reference does not lock within `lock_timeout` s |
 | `fetch_timeout` | seconds `work()` waits for aligned data |
 | `freq_plan_csv` | per-radio centre frequencies (Hz), e.g. `"2.40825e9,2.41575e9"` |
 | `stream_args` | extra UHD RX stream args |
+| `gain_plan_csv` | per-radio RX gain (dB), e.g. `"35,22"`, for radios that receive at different levels (each antenna sees its own path); the reconstructor's alignment takes out the gain difference. Neither radio may clip: a clipping radio corrupts its half of the band |
 
 Outputs: two ports per radio (port `2*d + ch` = radio `d`, channel `ch`). Use
 ports 0 and 2 for `overlap_reconstructor`. The first sample, and the first
@@ -168,7 +173,7 @@ frequency; that offset is already removed from the output:
 
 ```python
 bonded_usrp.overlap_reconstructor(rate_in, rate_out, target_bw, overlap_bw,
-    radio1_offset, radio2_offset)
+    radio1_offset, radio2_offset, dc_time_constant=0.0)
 ```
 
 Inputs: radio A, radio B (at `rate_in`). Output: the channel at `rate_out`.
@@ -177,6 +182,17 @@ match the tuning. For the plan above: `(12.5e6, 20e6, 20e6, 5e6, -3.75e6,
 3.75e6)`. The block reads `rx_time` tags on its first input: when one shows a
 jump in the radios' time (a block `bonded_source` dropped), it continues the
 timeline across the gap.
+
+`dc_time_constant > 0` (seconds; 1e-3 works) removes the DC of the output,
+as a single radio's DC offset correction does at its own centre. Neither
+bonded radio is tuned to the channel centre, so nothing else removes a
+transmitter's LO leakage there; between 802.11 frames such a tone is alone,
+and an autocorrelation preamble detector (gr-ieee802-11's `sync_short`)
+fires on it again and again. The estimate follows slow changes only: the
+leakage of a transmitter that is not locked to the receivers' reference
+sits at the frequency offset between them (kHz), where this does not reach
+(a narrowband tracker or a detector that also checks the signal power
+would). The channel centre is the unused 802.11 DC subcarrier.
 
 ### `band_splitter` (TX)
 
@@ -200,7 +216,10 @@ tag, made of back-to-back symbols of `fft_len + cp_len` samples (a trailing
 partial symbol is ignored; gr-ieee802-11 frames end with one extra sample).
 Outputs: radio A (the subcarriers below the midpoint between the radio
 centres), radio B (those above; a subcarrier exactly on the midpoint is
-shared). Input outside bursts becomes silence on the same timeline.
+shared). Input outside bursts becomes silence on the same timeline. Each
+burst's first and last output sample carry `tx_sob` / `tx_eob` tags on both
+outputs, which `bonded_sink` uses to tell a pause between bursts from one
+inside a burst.
 
 | parameter | meaning |
 |---|---|
@@ -335,7 +354,7 @@ Python flowgraphs again: a stale binding usually crashes with
 | `band_splitter_test` | flatness, half assignment, seam width, pulled-in plan, streaming vs one-shot, output length, no phase drift, config checks |
 | `ofdm_splitter_test` | every subcarrier recovered at any relative phase of the radios (both plans), subcarrier assignment, radio-rate timeline and burst release, chunked vs one-call streaming, config checks |
 | `bonded_csv_test` | parsing of the comma-separated block parameters |
-| `qa_band_splitter`, `qa_ofdm_splitter`, `qa_overlap_reconstructor` | the GNU Radio blocks in flowgraphs (Python), including an `rx_time` gap through the reconstructor |
+| `qa_band_splitter`, `qa_ofdm_splitter`, `qa_overlap_reconstructor` | the GNU Radio blocks in flowgraphs (Python), including an `rx_time` gap through the reconstructor and the splitter's `tx_sob` / `tx_eob` burst tags |
 
 Device setup, streaming and the over-the-air behaviour require radios and are
 not covered by `ctest`.

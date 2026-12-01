@@ -92,6 +92,10 @@ documentation: |-
   the whole session: gaps between input bursts are filled with zeros, so each
   burst starts at full power (a B210 needs several hundred microseconds to ramp
   up after idle). If either radio underruns, both restart on a common time.
+  With tx_sob / tx_eob tags on the input (OFDM Splitter adds them) the zero
+  fill starts right after a burst; without them the sink first waits up to
+  2 ms for more input, so a burst that arrives in pieces is not cut. The sink
+  blocks while about 50 ms of samples wait to be sent.
 
   serials_csv: exactly two B210 serials, radio A (lower half) first.
   gain: normalized TX gain [0, 1]; gain_plan_csv overrides it per radio.

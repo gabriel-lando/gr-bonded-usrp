@@ -6,7 +6,7 @@ templates:
   imports: |-
     from gnuradio import bonded_usrp
   make: |-
-    bonded_usrp.overlap_reconstructor(${rate_in}, ${rate_out}, ${target_bw}, ${overlap_bw}, ${radio1_offset}, ${radio2_offset})
+    bonded_usrp.overlap_reconstructor(${rate_in}, ${rate_out}, ${target_bw}, ${overlap_bw}, ${radio1_offset}, ${radio2_offset}, ${dc_time_constant})
 
 parameters:
   - id: rate_in
@@ -33,6 +33,10 @@ parameters:
     label: Radio2 Offset (Hz)
     dtype: real
     default: 3.75e6
+  - id: dc_time_constant
+    label: DC Removal Time Constant (s)
+    dtype: real
+    default: 0
 
 inputs:
   - label: radio1
@@ -62,5 +66,11 @@ documentation: |-
   Edge-aligned plan (no captured-then-discarded corners): per-radio rate =
   (target_bw + overlap_bw) / 2, offsets = -/+ (target_bw - overlap_bw) / 4.
   The defaults are that plan for a 20 MHz channel with a 5 MHz overlap.
+
+  DC Removal Time Constant > 0 (seconds, e.g. 1e-3) removes the DC of the
+  output, as a single radio's DC correction does at its centre: neither radio
+  is tuned to the channel centre, so a transmitter's LO leakage there would
+  stay (for 802.11, a tone that false-triggers preamble detection between
+  frames). 0 = off.
 
 file_format: 1

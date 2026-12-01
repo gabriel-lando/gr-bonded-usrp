@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gnuradio/bonded_usrp/overlap_reconstructor.h>
+#include <complex>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -22,7 +23,8 @@ public:
                                double target_bw,
                                double overlap_bw,
                                double radio1_offset,
-                               double radio2_offset);
+                               double radio2_offset,
+                               double dc_time_constant);
     ~overlap_reconstructor_impl() override;
 
     bool start() override;
@@ -41,6 +43,8 @@ private:
     std::vector<gr_complex> _leftover; // reconstructed samples not yet emitted
     size_t _lead = 0;                  // read offset into _leftover
     bool _direct_out = true;           // BONDED_DIRECT_OUT=0 restores the copy path
+    double _dc_tau = 0.0;              // DC removal time constant (output samples), 0 = off
+    std::complex<double> _dc{ 0.0, 0.0 };
     // Input timeline from rx_time tags: time of the last tag and the input
     // samples consumed since, to measure the gap at the next tag.
     bool _have_time = false;
@@ -54,6 +58,9 @@ private:
     //! Steps over the gap an rx_time tag at offset `offset` reveals; returns
     //! the output samples written to `out` (the rest goes to _leftover).
     int _handle_rx_time(const gr::tag_t& tag, gr_complex* out, int room);
+
+    //! Subtracts the tracked DC from out[0, n) and updates it.
+    void _remove_dc(gr_complex* out, size_t n);
 };
 
 } // namespace bonded_usrp

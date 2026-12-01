@@ -129,12 +129,26 @@ public:
      */
     void start_continuous();
 
+    //! Where a queued block of samples ends, if the caller knows its frames.
+    enum class chunk_end {
+        unknown,        //!< no frame information
+        in_frame,       //!< the block stops inside a frame; more of it follows
+        between_frames, //!< the block ends a frame or lies between frames
+    };
+
     /*!
      * Queue n samples per device (ptrs[d] points to device d's samples).
+     * `end` says whether the block stops inside a frame: zero-fill must not
+     * cut into a frame, so after a block that is not known to end between
+     * frames the scheduler waits briefly for more data before it sends zeros.
+     * Blocks while more than about 50 ms of samples wait to be scheduled, so
+     * the caller is paced by the radios, as with a plain USRP sink (bounded:
+     * after 0.5 s it queues anyway, so a stopped stream cannot hang it).
      * Thread-safe.
      */
     void queue_samples(const std::vector<const std::complex<float>*>& ptrs,
-        size_t n);
+        size_t n,
+        chunk_end end = chunk_end::unknown);
 
     /*!
      * Stop streaming: whatever is still queued is sent, then the bursts end
@@ -167,6 +181,7 @@ private:
     // the devices always receive the same sequence.
     struct tx_chunk {
         std::vector<std::vector<std::complex<float>>> per_dev; // per_dev[device]
+        chunk_end end = chunk_end::unknown;
     };
 
     config _config;
@@ -178,8 +193,10 @@ private:
     std::vector<uhd::tx_streamer::sptr> _streamers;
 
     std::deque<tx_chunk> _tx_queue;
+    size_t _tx_queued = 0; // samples per device in _tx_queue
     std::mutex _tx_mutex;
     std::condition_variable _tx_cv;
+    std::condition_variable _tx_space_cv; // _tx_queue drained (queue_samples waits)
     std::thread _send_thread; // scheduler (_send_loop_continuous)
 
     // Per-device feed: the scheduler pushes the same sequence of blocks to

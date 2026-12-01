@@ -39,6 +39,7 @@ public:
         double freq = 100e6;             //!< Uniform center frequency (Hz)
         std::vector<double> freq_plan;   //!< Optional per-device center freqs (Hz)
         double gain = 40.0;              //!< RX gain (dB)
+        std::vector<double> gain_plan;   //!< Optional per-device RX gain (dB); overrides gain
         std::string subdev;              //!< Optional subdev spec (empty = default)
         std::string stream_args;         //!< Optional RX stream args (e.g. num_recv_frames=...,recv_frame_size=...)
         bool strict        = false;      //!< Throw on lock failure vs. warn

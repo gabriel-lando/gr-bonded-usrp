@@ -16,6 +16,7 @@
 #include <gnuradio/fft/fft.h>
 
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
@@ -50,13 +51,15 @@ struct ofdm_splitter::impl
     // absolute radio sample acc_start, and [acc_start, final_end) is complete
     // (no later symbol can add to it).
     uint64_t in_pos = 0, acc_start = 0, final_end = 0;
-    std::vector<cf> acc[2];
+    std::vector<cf> acc[2]; // storage; the first acc_len samples are in use
+    size_t acc_len = 0;
 
     bool in_burst      = false;
     uint64_t burst_left = 0; // input samples of the current burst not consumed
     uint64_t q_next     = 0; // radio sample where the next symbol starts
     std::vector<cf> sym;
     size_t sym_fill = 0;
+    std::vector<ofdm_splitter::burst_mark> marks;
 
     impl(const ofdm_splitter_config& c, size_t nr, size_t cpr, size_t wr,
         uint64_t L, uint64_t M, long b1, long b2)
@@ -98,13 +101,26 @@ struct ofdm_splitter::impl
             (static_cast<unsigned __int128>(in) * interp + decim / 2) / decim);
     }
 
+    //! acc covers [acc_start, end), zeros where nothing was added yet.
+    //! New samples are zeroed with memset: vector::resize(n, cf(0, 0)) fills
+    //! element by element (GCC 13 reloads the value through the stack each
+    //! time) and took half of the splitter's time on a full channel.
     void ensure(uint64_t end)
     {
         const size_t need = static_cast<size_t>(end - acc_start);
-        if (acc[0].size() < need) {
-            acc[0].resize(need, cf(0, 0));
-            acc[1].resize(need, cf(0, 0));
+        if (need <= acc_len) {
+            return;
         }
+        if (acc[0].size() < need) {
+            const size_t n = std::max<size_t>(need, 2 * acc[0].size());
+            acc[0].resize(n);
+            acc[1].resize(n);
+        }
+        for (int r = 0; r < 2; r++) {
+            std::memset(static_cast<void*>(acc[r].data() + acc_len), 0,
+                (need - acc_len) * sizeof(cf));
+        }
+        acc_len = need;
     }
 
     void advance_final(uint64_t end)
@@ -160,6 +176,7 @@ struct ofdm_splitter::impl
         in_burst = false;
         sym_fill = 0;
         advance_final(q_next + WR); // the last symbol's suffix is final now
+        marks.push_back({ q_next + WR - 1, false });
     }
 
     //! Ends the burst as soon as no whole symbol is left in it, so its
@@ -180,6 +197,7 @@ struct ofdm_splitter::impl
         burst_left = len;
         sym_fill   = 0;
         q_next     = std::max(out_index(in_pos), final_end);
+        marks.push_back({ q_next, true });
         advance_final(q_next);
         maybe_end();
     }
@@ -230,8 +248,10 @@ struct ofdm_splitter::impl
         for (int r = 0; r < 2; r++) {
             auto& dst = (r == 0) ? out1 : out2;
             dst.insert(dst.end(), acc[r].begin(), acc[r].begin() + static_cast<std::ptrdiff_t>(ready));
-            acc[r].erase(acc[r].begin(), acc[r].begin() + static_cast<std::ptrdiff_t>(ready));
+            std::memmove(static_cast<void*>(acc[r].data()), acc[r].data() + ready,
+                (acc_len - ready) * sizeof(cf));
         }
+        acc_len -= ready;
         acc_start = final_end;
     }
 };
@@ -313,6 +333,13 @@ void ofdm_splitter::process(const std::complex<float>* in,
     std::vector<std::complex<float>>& out2)
 {
     _impl->process(in, n, bursts, out1, out2);
+}
+
+std::vector<ofdm_splitter::burst_mark> ofdm_splitter::take_marks()
+{
+    std::vector<burst_mark> m;
+    m.swap(_impl->marks);
+    return m;
 }
 
 size_t ofdm_splitter::radio_fft_len() const { return _impl->NR; }

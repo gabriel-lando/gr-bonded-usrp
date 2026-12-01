@@ -70,7 +70,9 @@ documentation: |-
   The radio offsets are each radio's centre minus fc and must be whole
   subcarriers (rate_in / FFT Length); FFT and CP lengths must be whole
   numbers of samples at the per-radio rate. Input outside bursts is sent as
-  silence. The default is the 20 MHz 802.11 plan: 12.5 MS/s per radio at
+  silence. Each burst's first and last output sample carry tx_sob / tx_eob
+  tags (both outputs), which Bonded USRP Sink uses to zero-fill between
+  bursts without waiting. The default is the 20 MHz 802.11 plan: 12.5 MS/s per radio at
   fc -/+ 3.75 MHz.
 
 file_format: 1

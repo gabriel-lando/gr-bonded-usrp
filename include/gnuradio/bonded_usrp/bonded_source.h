@@ -35,7 +35,8 @@ public:
                      double fetch_timeout = 1.0,
                      const std::string& subdev = "",
                      const std::string& freq_plan_csv = "",
-                     const std::string& stream_args = "");
+                     const std::string& stream_args = "",
+                     const std::string& gain_plan_csv = "");
 };
 
 } // namespace bonded_usrp

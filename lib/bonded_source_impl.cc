@@ -27,7 +27,8 @@ bonded_source::sptr bonded_source::make(const std::string& serials_csv,
                                         double fetch_timeout,
                                         const std::string& subdev,
                                         const std::string& freq_plan_csv,
-                                        const std::string& stream_args)
+                                        const std::string& stream_args,
+                                        const std::string& gain_plan_csv)
 {
     return gnuradio::make_block_sptr<bonded_source_impl>(serials_csv,
                                                 rate,
@@ -40,7 +41,8 @@ bonded_source::sptr bonded_source::make(const std::string& serials_csv,
                                                 fetch_timeout,
                                                 subdev,
                                                 freq_plan_csv,
-                                                stream_args);
+                                                stream_args,
+                                                gain_plan_csv);
 }
 
 std::vector<std::string> bonded_source_impl::_parse_serials(const std::string& serials_csv)
@@ -97,7 +99,8 @@ bonded_source_impl::bonded_source_impl(const std::string& serials_csv,
                                        double fetch_timeout,
                                        const std::string& subdev,
                                        const std::string& freq_plan_csv,
-                                       const std::string& stream_args)
+                                       const std::string& stream_args,
+                                       const std::string& gain_plan_csv)
     : gr::sync_block("bonded_source",
                      gr::io_signature::make(0, 0, 0),
                      gr::io_signature::make(
@@ -120,6 +123,11 @@ bonded_source_impl::bonded_source_impl(const std::string& serials_csv,
     cfg.lock_timeout = lock_timeout;
     cfg.freq_plan = bonded::detail::parse_csv_doubles(freq_plan_csv, "freq_plan_csv");
     cfg.stream_args = stream_args;
+    cfg.gain_plan = bonded::detail::parse_csv_doubles(gain_plan_csv, "gain_plan_csv");
+    if (!cfg.gain_plan.empty() && cfg.gain_plan.size() != _serials.size()) {
+        throw std::invalid_argument(
+            "gain_plan_csv length must match number of serials");
+    }
     if (!cfg.freq_plan.empty() && cfg.freq_plan.size() != _serials.size()) {
         throw std::invalid_argument(
             "freq_plan_csv length must match number of serials");

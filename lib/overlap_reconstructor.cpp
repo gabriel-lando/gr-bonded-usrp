@@ -23,6 +23,9 @@
 #include <numeric>
 #include <stdexcept>
 #include <thread>
+#if defined(__linux__)
+#include <sys/prctl.h>
+#endif
 
 #ifdef BONDED_HAVE_VOLK
 #    include <volk/volk.h>
@@ -277,6 +280,21 @@ struct overlap_reconstructor::impl
         std::array<double, 16> saa{}, sbb{};
     } job_;
 
+    //! A worker waiting for the next call: spin only briefly, then sleep.
+    //! Calls come every millisecond or so, and a worker that kept spinning
+    //! or yielding until then held a core the 802.11 receiver needs (with
+    //! three such workers a decoder on the same host ran at half speed). The
+    //! slice that wakes it late costs at most one short sleep per call.
+    static void idle_backoff(int spins)
+    {
+        constexpr int kSpin = 2000; // ~30 us of pauses
+        if (spins < kSpin) {
+            cpu_relax();
+        } else {
+            std::this_thread::sleep_for(std::chrono::microseconds(20));
+        }
+    }
+
     //! Spin -> yield -> sleep backoff. `spins` is the caller's iteration count.
     static void backoff(int spins)
     {
@@ -375,6 +393,10 @@ struct overlap_reconstructor::impl
 
     void worker_loop(size_t k)
     {
+#if defined(__linux__)
+        // The default 50 us timer slack would stretch every short sleep.
+        prctl(PR_SET_TIMERSLACK, 1UL, 0, 0, 0);
+#endif
         std::uint32_t seen = 0;
         while (true) {
             int spins = 0;
@@ -383,7 +405,7 @@ struct overlap_reconstructor::impl
                 if (worker_stop_.load(std::memory_order_relaxed)) {
                     return;
                 }
-                backoff(spins++);
+                idle_backoff(spins++);
             }
             if (worker_stop_.load(std::memory_order_relaxed)) {
                 return;

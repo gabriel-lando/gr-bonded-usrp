@@ -329,6 +329,11 @@ void bonded_receiver::_configure_hardware()
         throw uhd::runtime_error(
             "bonded_receiver: freq_plan size must match number of devices");
     }
+    const bool use_gain_plan = !_config.gain_plan.empty();
+    if (use_gain_plan && _config.gain_plan.size() != _devices.size()) {
+        throw uhd::runtime_error(
+            "bonded_receiver: gain_plan size must match number of devices");
+    }
 
     _rf_error.assign(_devices.size(), 0.0);
     for (size_t d = 0; d < _devices.size(); d++) {
@@ -338,6 +343,7 @@ void bonded_receiver::_configure_hardware()
         }
         usrp->set_rx_rate(_config.rate);
         const double dev_freq = use_freq_plan ? _config.freq_plan[d] : _config.freq;
+        const double dev_gain = use_gain_plan ? _config.gain_plan[d] : _config.gain;
         const size_t nch = usrp->get_rx_num_channels();
         // Tune the RF only, with no FPGA (DSP) shift. UHD's default trims
         // the synthesizer's rounding with the FPGA NCO, which itself rounds
@@ -357,13 +363,14 @@ void bonded_receiver::_configure_hardware()
             if (ch == 0) {
                 rf_error = r.actual_rf_freq - dev_freq;
             }
-            usrp->set_rx_gain(_config.gain, ch);
+            usrp->set_rx_gain(dev_gain, ch);
         }
         _rf_error[d] = rf_error;
         std::cout << boost::format(
                          "[bonded_receiver] Device %u: %.3f Msps, %.3f MHz (LO %+.6f Hz off, "
-                         "corrected), %u ch%s\n")
-                         % d % (usrp->get_rx_rate() / 1e6) % (dev_freq / 1e6) % rf_error % nch
+                         "corrected), gain %.1f dB, %u ch%s\n")
+                         % d % (usrp->get_rx_rate() / 1e6) % (dev_freq / 1e6) % rf_error
+                         % usrp->get_rx_gain(0) % nch
                          % (use_freq_plan ? " (freq_plan)" : "");
 
         if (d == 0) {

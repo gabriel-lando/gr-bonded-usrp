@@ -26,5 +26,6 @@ void bind_bonded_source(py::module& m)
              py::arg("fetch_timeout") = 1.0,
              py::arg("subdev") = "",
              py::arg("freq_plan_csv") = "",
-             py::arg("stream_args") = "");
+             py::arg("stream_args") = "",
+             py::arg("gain_plan_csv") = "");
 }

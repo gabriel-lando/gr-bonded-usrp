@@ -79,6 +79,39 @@ class qa_ofdm_splitter(unittest.TestCase):
             self.assertGreater(big, 1e-3)
             self.assertLess(small, 1e-9 * big)
 
+    def test_bursts_carry_sob_and_eob_tags(self):
+        # Each burst's first and last output sample carry tx_sob / tx_eob on
+        # both outputs, so a sink can tell a pause inside a burst from one
+        # between bursts; all of the burst's output lies between them.
+        b1, b2 = ofdm_burst(6, 7), ofdm_burst(3, 8)
+        x = np.zeros(6400, np.complex64)
+        x[800:800 + len(b1)] = b1
+        x[4000:4000 + len(b2)] = b2
+        tags = [gr.tag_utils.python_to_tag((o, pmt.intern("packet_len"), pmt.from_long(len(b))))
+                for o, b in ((800, b1), (4000, b2))]
+        tb = gr.top_block()
+        src = blocks.vector_source_c(x.tolist(), False, 1, tags)
+        spl = bonded_usrp.ofdm_splitter(T, R, -OFF, OFF)
+        s0, s1 = blocks.vector_sink_c(), blocks.vector_sink_c()
+        tb.connect(src, spl)
+        tb.connect((spl, 0), s0)
+        tb.connect((spl, 1), s1)
+        tb.run()
+        o0 = np.array(s0.data())
+        for sink in (s0, s1):
+            marks = sorted((t.offset, pmt.symbol_to_string(t.key)) for t in sink.tags()
+                           if pmt.symbol_to_string(t.key) in ("tx_sob", "tx_eob"))
+            self.assertEqual([k for _, k in marks], ["tx_sob", "tx_eob"] * 2)
+            (sob1, _), (eob1, _), (sob2, _), (eob2, _) = marks
+            self.assertEqual(sob1, 500)   # 800 * 5/8
+            self.assertEqual(sob2, 2500)  # 4000 * 5/8
+            self.assertLess(eob1, sob2)
+            self.assertLess(eob2, len(o0))
+            nz = np.nonzero(np.abs(o0) > 0)[0]
+            inside = ((nz >= sob1) & (nz <= eob1)) | ((nz >= sob2) & (nz <= eob2))
+            self.assertTrue(np.all(inside))
+            self.assertGreater(np.abs(o0[eob1 - 10:eob1 + 1]).max(), 0)
+
     def test_untagged_input_is_silence(self):
         o0, o1 = run_splitter(ofdm_burst(5, 6), [])
         self.assertTrue(np.all(o0 == 0) and np.all(o1 == 0))

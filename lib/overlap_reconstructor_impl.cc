@@ -18,10 +18,11 @@ overlap_reconstructor::sptr overlap_reconstructor::make(double rate_in,
     double target_bw,
     double overlap_bw,
     double radio1_offset,
-    double radio2_offset)
+    double radio2_offset,
+    double dc_time_constant)
 {
     return gnuradio::make_block_sptr<overlap_reconstructor_impl>(rate_in,
-        rate_out, target_bw, overlap_bw, radio1_offset, radio2_offset);
+        rate_out, target_bw, overlap_bw, radio1_offset, radio2_offset, dc_time_constant);
 }
 
 overlap_reconstructor_impl::overlap_reconstructor_impl(double rate_in,
@@ -29,12 +30,14 @@ overlap_reconstructor_impl::overlap_reconstructor_impl(double rate_in,
     double target_bw,
     double overlap_bw,
     double radio1_offset,
-    double radio2_offset)
+    double radio2_offset,
+    double dc_time_constant)
     : gr::block("overlap_reconstructor",
           gr::io_signature::make(2, 2, sizeof(gr_complex)),
           gr::io_signature::make(1, 1, sizeof(gr_complex))),
       _rate_in(rate_in),
-      _rate_out(rate_out)
+      _rate_out(rate_out),
+      _dc_tau(dc_time_constant > 0 ? dc_time_constant * rate_out : 0.0)
 {
     bonded::overlap_reconstructor_config cfg;
     cfg.target_rate      = rate_out;
@@ -216,9 +219,47 @@ int overlap_reconstructor_impl::general_work(int noutput_items,
             }
         }
     }
+    if (_dc_tau > 0 && produced > 0) {
+        _remove_dc(out, static_cast<size_t>(produced));
+    }
     consume_each(consumed);
     _since_tag += static_cast<uint64_t>(consumed);
     return produced;
+}
+
+void overlap_reconstructor_impl::_remove_dc(gr_complex* out, size_t n)
+{
+    // Block-wise: the mean of this call's output moves the DC estimate by
+    // 1 - exp(-n / tau), then the estimate is subtracted. Two passes the
+    // compiler vectorizes; per-sample recursion would cost far more at
+    // tens of MS/s.
+    const float* f = reinterpret_cast<const float*>(out);
+    float sr[8] = {}, si[8] = {};
+    size_t i = 0;
+    for (; i + 8 <= n; i += 8) {
+        for (int k = 0; k < 8; k++) {
+            sr[k] += f[2 * (i + k)];
+            si[k] += f[2 * (i + k) + 1];
+        }
+    }
+    double re = 0, im = 0;
+    for (int k = 0; k < 8; k++) {
+        re += sr[k];
+        im += si[k];
+    }
+    for (; i < n; i++) {
+        re += out[i].real();
+        im += out[i].imag();
+    }
+    const std::complex<double> mean(re / static_cast<double>(n), im / static_cast<double>(n));
+    const double a = -std::expm1(-static_cast<double>(n) / _dc_tau);
+    _dc += a * (mean - _dc);
+    const float dr = static_cast<float>(_dc.real()), di = static_cast<float>(_dc.imag());
+    float* g = reinterpret_cast<float*>(out);
+    for (size_t j = 0; j < n; j++) {
+        g[2 * j] -= dr;
+        g[2 * j + 1] -= di;
+    }
 }
 
 } // namespace bonded_usrp

@@ -197,9 +197,18 @@ after changing any header used by the bindings, or Python crashes with
 - **TX device setup runs in the `bonded_sink` constructor**, not in `start()`.
   GR does not order `start()` across blocks, so upstream message sources would
   queue seconds of frames that then go out as one burst.
-- **TX linger.** After data the scheduler waits up to 2 ms for the rest of a
-  frame before zero-filling, so one frame split across several `work()` calls
-  is not cut.
+- **TX linger, only mid-frame.** After data that may stop inside a frame the
+  scheduler waits up to 2 ms for the rest of it before zero-filling, so one
+  frame split across several `work()` calls is not cut. `ofdm_splitter` tags
+  each burst's first and last sample (`tx_sob` / `tx_eob`), and `bonded_sink`
+  passes the transmitter whether a block ends inside a frame; after one that
+  ends between frames there is no wait. With frames closer together than
+  2 ms (a busy channel) the unconditional linger sent no zeros between them
+  at all, the radio feeds drained and both radios underrun every few
+  seconds (live at 2×37.5 MS/s; 0 re-syncs with the tags).
+- **TX back-pressure.** `queue_samples()` blocks while more than ~50 ms of
+  samples wait to be scheduled (bounded at 0.5 s per call), so a fast
+  source is paced by the radios instead of queueing without limit.
 - **Zero-fill moves the splitter's timeline against the radios'.** The
   splitters number their output samples, but the radios also send the
   zero-fill in between, so each frame meets the radio LOs at a different
@@ -209,6 +218,11 @@ after changing any header used by the bindings, or Python crashes with
 
 ## 7. Performance notes (measured; do not retry the dead ends)
 
+- `std::vector<std::complex<float>>::resize(n, value)` fills element by
+  element at ~6 ns per sample (GCC 13 reloads the value through the stack
+  each time; `assign` and `memset` take 0.2 ns). Growing `ofdm_splitter`'s
+  output that way per symbol was half its time: 12.7k -> 20.5k frames/s of
+  1500-byte 64-QAM at 80 MHz after switching to a length + `memset`.
 - The fused per-radio filter is ~97 % of reconstruction time; optimize that,
   not the rest. Its hot loop runs on de-interleaved re/im data
   (`dot_cc_split`), about 1.9× faster than interleaved complex.
