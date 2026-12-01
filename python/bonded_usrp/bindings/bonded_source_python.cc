@@ -27,5 +27,6 @@ void bind_bonded_source(py::module& m)
              py::arg("subdev") = "",
              py::arg("freq_plan_csv") = "",
              py::arg("stream_args") = "",
-             py::arg("gain_plan_csv") = "");
+             py::arg("gain_plan_csv") = "",
+             py::arg("outputs_per_radio") = 2);
 }

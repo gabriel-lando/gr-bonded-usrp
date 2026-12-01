@@ -6,7 +6,7 @@ templates:
   imports: |-
     from gnuradio import bonded_usrp
   make: |-
-    bonded_usrp.bonded_source(${serials_csv}, ${rate}, ${freq}, ${gain}, ${clock_source}, ${time_source}, ${strict_lock}, ${lock_timeout}, ${fetch_timeout}, ${subdev}, ${freq_plan_csv}, ${stream_args}, ${gain_plan_csv})
+    bonded_usrp.bonded_source(${serials_csv}, ${rate}, ${freq}, ${gain}, ${clock_source}, ${time_source}, ${strict_lock}, ${lock_timeout}, ${fetch_timeout}, ${subdev}, ${freq_plan_csv}, ${stream_args}, ${gain_plan_csv}, ${outputs_per_radio})
 
 parameters:
   - id: serials_csv
@@ -61,20 +61,17 @@ parameters:
     label: Gain Plan CSV
     dtype: string
     default: ''
+  - id: outputs_per_radio
+    label: Outputs per Radio
+    dtype: int
+    default: '2'
+    options: ['2', '1']
 
 outputs:
-  - label: out0
+  - label: out
     domain: stream
     dtype: complex
-  - label: out1
-    domain: stream
-    dtype: complex
-  - label: out2
-    domain: stream
-    dtype: complex
-  - label: out3
-    domain: stream
-    dtype: complex
+    multiplicity: ${ 2 * outputs_per_radio }
 
 documentation: |-
   Bonded USRP source (RX side).
@@ -86,7 +83,10 @@ documentation: |-
   samples (overflow) is dropped on both radios, which keeps them aligned.
 
   Outputs: 2 ports per radio (out0/out1 = radio A ch0/ch1, out2/out3 = radio
-  B ch0/ch1). Use out0 and out2 for the Overlap Reconstructor.
+  B ch0/ch1). Use out0 and out2 for the Overlap Reconstructor. With Outputs
+  per Radio = 1, only each radio's channel 0: out0 = radio A, out1 = radio B
+  (the bonded radios stream one channel; the second port only carries zeros,
+  which costs a copy per sample and a sink to consume them).
 
   serials_csv: two B210 serials, radio A (lower slice) first.
   freq_plan_csv: per-radio centre frequencies (Hz); empty tunes both to freq.

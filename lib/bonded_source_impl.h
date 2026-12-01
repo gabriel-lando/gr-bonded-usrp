@@ -27,7 +27,8 @@ public:
                        const std::string& subdev,
                        const std::string& freq_plan_csv,
                        const std::string& stream_args,
-                       const std::string& gain_plan_csv);
+                       const std::string& gain_plan_csv,
+                       int outputs_per_radio);
 
     ~bonded_source_impl() override;
 
@@ -40,9 +41,10 @@ public:
 
 private:
     static std::vector<std::string> _parse_serials(const std::string& serials_csv);
+    static size_t _check_outputs(int outputs_per_radio);
 
     std::vector<std::string> _serials;
-    size_t _channels_per_device = 2;
+    size_t _channels_per_device = 2; // output ports per radio (channel 0 [, 1])
     double _rate = 0.0;
     double _fetch_timeout = 1.0;
     // Device time the next block must start at to continue the last one.

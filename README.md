@@ -141,7 +141,7 @@ the *[bonded_usrp]* category.
 bonded_usrp.bonded_source(serials_csv, rate, freq, gain,
     clock_source="external", time_source="external", strict_lock=False,
     lock_timeout=5.0, fetch_timeout=1.0, subdev="", freq_plan_csv="",
-    stream_args="", gain_plan_csv="")
+    stream_args="", gain_plan_csv="", outputs_per_radio=2)
 ```
 
 | parameter | meaning |
@@ -155,10 +155,15 @@ bonded_usrp.bonded_source(serials_csv, rate, freq, gain,
 | `fetch_timeout` | seconds `work()` waits for aligned data |
 | `freq_plan_csv` | per-radio centre frequencies (Hz), e.g. `"2.40825e9,2.41575e9"` |
 | `stream_args` | extra UHD RX stream args |
+| `outputs_per_radio` | 2 (default): ports for channels 0 and 1 of each radio; 1: channel 0 only |
 | `gain_plan_csv` | per-radio RX gain (dB), e.g. `"35,22"`, for radios that receive at different levels (each antenna sees its own path); the reconstructor's alignment takes out the gain difference. Neither radio may clip: a clipping radio corrupts its half of the band |
 
 Outputs: two ports per radio (port `2*d + ch` = radio `d`, channel `ch`). Use
-ports 0 and 2 for `overlap_reconstructor`. The first sample, and the first
+ports 0 and 2 for `overlap_reconstructor`. The bonded radios stream one
+channel each, so the second port of each only carries zeros; with
+`outputs_per_radio=1` the ports are just radio `d` (use 0 and 1), which saves
+a zero-fill per sample and the sinks that would consume it (at 80 MHz about
+a fifth of a core). The first sample, and the first
 sample after every dropped block, carry an `rx_time` tag (device time, as
 gr-uhd's `usrp_source` sets it).
 
@@ -368,7 +373,7 @@ rebuild.
 |---|---|---|
 | `BONDED_THREADS` | 4 | reconstruction threads (frozen path) |
 | `BONDED_PARALLEL=0` | on | single-threaded reconstruction |
-| `BONDED_CHUNK` | 8192 | reconstructor output multiple; its output buffer is 8× this |
+| `BONDED_CHUNK` | ~0.8 ms of output (8192 … 65536; 65536 at 80 MHz) | reconstructor output multiple; its output buffer is 8× this. A call costs about the same at any size, so on a busy 802.11 channel (the PHY frees output a frame at a time) small chunks cap the block: 8192 held 80 MHz to ~61 MS/s |
 | `BONDED_SRC_BUFFER` | 262144 | `bonded_source` output buffer (items); lowering it costs throughput |
 | `BONDED_DIRECT_OUT=0` | on | reconstructor copies through an internal buffer instead of writing into the output buffer (for comparisons) |
 | `BONDED_TRACK=0` | on | reconstructor keeps the warmup's phase instead of tracking it on the fused path |

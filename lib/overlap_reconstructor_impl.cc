@@ -53,8 +53,16 @@ overlap_reconstructor_impl::overlap_reconstructor_impl(double rate_in,
     // Per-call overhead only amortizes when general_work() is handed many
     // output samples at once: ask for multiples of a large chunk and an output
     // buffer several chunks deep, so a slower downstream block (the 802.11 PHY)
-    // does not stall us immediately.
+    // does not stall us immediately. A call costs about the same whatever its
+    // size (the worker threads are dispatched and joined each time), and on
+    // a busy 802.11 channel the PHY frees output a frame at a time, so a small
+    // chunk meant many small calls: at 80 MHz 8192 samples capped the block
+    // at ~61 MS/s, 65536 took it to real time. About 0.8 ms of output, a
+    // power of two from 8192 to 65536 (64k at 80 MHz, 16k at 20 MHz).
     size_t chunk = 8192;
+    while (chunk < 65536 && static_cast<double>(chunk) < rate_out * 0.8e-3) {
+        chunk *= 2;
+    }
     if (const char* env = std::getenv("BONDED_CHUNK")) {
         const long v = std::strtol(env, nullptr, 10);
         if (v > 0) {

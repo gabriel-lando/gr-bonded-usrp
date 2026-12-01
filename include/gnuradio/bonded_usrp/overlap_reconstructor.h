@@ -17,7 +17,8 @@ namespace bonded_usrp {
  *
  * Runtime tuning (environment): BONDED_THREADS (reconstruction threads,
  * default 4), BONDED_PARALLEL=0 (single thread), BONDED_CHUNK (output
- * multiple, default 8192), BONDED_PROFILE=1 (per-second profile on stderr).
+ * multiple, default about 0.8 ms of output: 8192 to 65536), BONDED_PROFILE=1
+ * (per-second profile on stderr).
  *
  * dc_time_constant > 0 removes the DC of the output, tracked with that time
  * constant (seconds), as a single radio's DC offset correction does for its

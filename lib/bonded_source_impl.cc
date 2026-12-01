@@ -28,7 +28,8 @@ bonded_source::sptr bonded_source::make(const std::string& serials_csv,
                                         const std::string& subdev,
                                         const std::string& freq_plan_csv,
                                         const std::string& stream_args,
-                                        const std::string& gain_plan_csv)
+                                        const std::string& gain_plan_csv,
+                                        int outputs_per_radio)
 {
     return gnuradio::make_block_sptr<bonded_source_impl>(serials_csv,
                                                 rate,
@@ -42,7 +43,8 @@ bonded_source::sptr bonded_source::make(const std::string& serials_csv,
                                                 subdev,
                                                 freq_plan_csv,
                                                 stream_args,
-                                                gain_plan_csv);
+                                                gain_plan_csv,
+                                                outputs_per_radio);
 }
 
 std::vector<std::string> bonded_source_impl::_parse_serials(const std::string& serials_csv)
@@ -100,14 +102,18 @@ bonded_source_impl::bonded_source_impl(const std::string& serials_csv,
                                        const std::string& subdev,
                                        const std::string& freq_plan_csv,
                                        const std::string& stream_args,
-                                       const std::string& gain_plan_csv)
+                                       const std::string& gain_plan_csv,
+                                       int outputs_per_radio)
     : gr::sync_block("bonded_source",
                      gr::io_signature::make(0, 0, 0),
                      gr::io_signature::make(
-                         static_cast<int>(_parse_serials(serials_csv).size() * 2),
-                         static_cast<int>(_parse_serials(serials_csv).size() * 2),
+                         static_cast<int>(_parse_serials(serials_csv).size()
+                                          * _check_outputs(outputs_per_radio)),
+                         static_cast<int>(_parse_serials(serials_csv).size()
+                                          * _check_outputs(outputs_per_radio)),
                          sizeof(gr_complex))),
       _serials(_parse_serials(serials_csv)),
+      _channels_per_device(static_cast<size_t>(outputs_per_radio)),
       _rate(rate),
       _fetch_timeout(fetch_timeout)
 {
@@ -145,6 +151,14 @@ bonded_source_impl::bonded_source_impl(const std::string& serials_csv,
         }
     }
     set_min_output_buffer(out_buf);
+}
+
+size_t bonded_source_impl::_check_outputs(int outputs_per_radio)
+{
+    if (outputs_per_radio != 1 && outputs_per_radio != 2) {
+        throw std::invalid_argument("outputs_per_radio must be 1 or 2");
+    }
+    return static_cast<size_t>(outputs_per_radio);
 }
 
 bonded_source_impl::~bonded_source_impl() = default;

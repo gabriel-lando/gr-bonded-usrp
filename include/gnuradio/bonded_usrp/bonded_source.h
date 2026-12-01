@@ -36,7 +36,8 @@ public:
                      const std::string& subdev = "",
                      const std::string& freq_plan_csv = "",
                      const std::string& stream_args = "",
-                     const std::string& gain_plan_csv = "");
+                     const std::string& gain_plan_csv = "",
+                     int outputs_per_radio = 2);
 };
 
 } // namespace bonded_usrp
